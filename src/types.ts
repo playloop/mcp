@@ -187,6 +187,10 @@ export interface PlaytestBatch {
   key_count: number
   redeemed_count: number
   revoked_count: number
+  /** Keys anyone can still get (excludes claimed, revoked, and held keys). */
+  available_count: number
+  /** Keys held for a named person's unclaimed one-person link. */
+  held_count: number
   expires_at: number | null
   created_at: number
 }
@@ -236,6 +240,9 @@ export interface TesterInvite {
   sent_at: number
   opened_at: number | null
   redeemed_at: number | null
+  /** When an unclaimed one-person link stops working, or null when it never does. */
+  expires_at: number | null
+  status: 'waiting' | 'claimed' | 'expired'
 }
 
 export interface TesterInvitesResponse {

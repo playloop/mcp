@@ -27,13 +27,14 @@ async function run(tool: { handler: (a: unknown, b: unknown) => Promise<unknown>
 }
 
 describe('playtester distribution tools', () => {
-  it('all five register', () => {
+  it('all six register', () => {
     const t = tools({})
     for (const name of [
       'list_playtest_batches',
       'get_playtest_batch',
       'list_playtest_keys',
       'list_tester_invites',
+      'reserve_playtest_key',
       'list_playtest_handles',
     ]) {
       expect(t[name], name).toBeDefined()
@@ -83,6 +84,40 @@ describe('playtester distribution tools', () => {
       sort: 'redeemed_at',
     })
     expect(spy).toHaveBeenCalledWith('/api/v1/batches/g/b1/invites', { sort: 'redeemed_at' })
+  })
+
+  it('reserve_playtest_key: POSTs who the key is for to the invites path, game and batch encoded', async () => {
+    const spy = vi.fn(() => ({ invite: { redeem_url: 'https://playloop.gg/redeem/pl_inv_x' }, reused: false }))
+    const out = await run(tools(spy as never)['reserve_playtest_key'], {
+      game: 'pp',
+      batch_id: 'b 1',
+      name: 'Jane Doe',
+      email: 'jane@outlet.com',
+      outlet: 'PC Gamer',
+    })
+    expect(out.isError).toBeFalsy()
+    expect(spy).toHaveBeenCalledWith('/api/v1/batches/pp/b%201/invites', {
+      name: 'Jane Doe',
+      email: 'jane@outlet.com',
+      outlet: 'PC Gamer',
+    })
+    expect(JSON.parse(out.content[0]!.text).invite.redeem_url).toContain('/redeem/')
+
+    const err = await run(tools(fail(409, { error: 'no_keys_left' }))['reserve_playtest_key'], {
+      game: 'pp',
+      batch_id: 'b1',
+      name: 'A',
+      email: 'a@x.com',
+    })
+    expect(err.isError).toBe(true)
+    expect(JSON.parse(err.content[0]!.text).status).toBe(409)
+  })
+
+  it('reserve_playtest_key: needs a name and an email (the agent asks who it is for)', () => {
+    const schema = tools({})['reserve_playtest_key'].inputSchema
+    expect(schema.safeParse({ game: 'g', batch_id: 'b', email: 'a@x.com' }).success).toBe(false)
+    expect(schema.safeParse({ game: 'g', batch_id: 'b', name: 'A' }).success).toBe(false)
+    expect(schema.safeParse({ game: 'g', batch_id: 'b', name: 'A', email: 'a@x.com' }).success).toBe(true)
   })
 
   it('list_playtest_handles: hits the handles path + 404', async () => {

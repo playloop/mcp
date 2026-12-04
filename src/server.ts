@@ -66,6 +66,7 @@ export const MCP_WRITE_TOOLS: readonly string[] = [
   'pick_experiment_winner',
   'pin_experiment_variant',
   'unpin_experiment_variant',
+  'reserve_playtest_key',
 ]
 
 export function createPlayloopMcpServer(opts: PlayloopMcpServerOptions): McpServer {
