@@ -35,6 +35,8 @@ const IDEMPOTENT_WRITE_TOOLS = [
   'pick_experiment_winner',
   'pin_experiment_variant',
   'unpin_experiment_variant',
+  // same email in, same link out: a repeat holds no second key
+  'reserve_playtest_key',
 ]
 
 type ListedTool = {

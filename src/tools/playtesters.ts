@@ -5,13 +5,14 @@
  *   - get_playtest_batch     → /api/v1/batches/{game}/{batchId}
  *   - list_playtest_keys     → /api/v1/batches/{game}/{batchId}/keys
  *   - list_tester_invites    → /api/v1/batches/{game}/{batchId}/invites
+ *   - reserve_playtest_key   → POST /api/v1/batches/{game}/{batchId}/invites
  *
- * Read-only by design. The Playloop API DOES support mutations on this
- * surface (mint a batch, generate keys, send invites, revoke a key),
- * but those flows live in the dashboard for now, they require
- * confirmation UI, Stripe-plan gating, and Resend email side-effects
- * that we don't want an agent to trigger autonomously without a user
- * in the loop.
+ * One write: `reserve_playtest_key` holds one key for a named person and
+ * returns their one-person redemption link. The agent asks who the key is
+ * for (name and email) first; asking again for the same email returns the
+ * same link; nothing is emailed and the key itself is never returned. Other
+ * batch changes (minting a batch, importing or generating keys, revoking a
+ * key) stay in the dashboard.
  *
  * Sensitive material is stripped server-side on every endpoint:
  *   - key cleartext + ciphertext + fingerprint never leave the server
@@ -30,7 +31,12 @@ import type {
   TesterInvitesResponse,
   PlaytestHandlesResponse,
 } from '../types.js'
-import { jsonContent, errorContent, READ_ONLY_TOOL_ANNOTATIONS } from './_shared.js'
+import {
+  jsonContent,
+  errorContent,
+  READ_ONLY_TOOL_ANNOTATIONS,
+  IDEMPOTENT_WRITE_TOOL_ANNOTATIONS,
+} from './_shared.js'
 
 export function registerPlaytestersTools(
   server: McpServer,
@@ -42,7 +48,7 @@ export function registerPlaytestersTools(
       title: 'List playtest batches',
       annotations: READ_ONLY_TOOL_ANNOTATIONS,
       description:
-        'List every playtest batch for a game, name, distribution target (Steam / itch / Keymailer / etc.), fulfillment source, redemption mode (invite or public share link), identity mode, and rollup counts (key_count / redeemed_count / revoked_count). Useful for answering "how is my Steam Next Fest distribution going?" Returns `{ game, batches: PlaytestBatch[] }`.',
+        'List every playtest batch for a game, name, distribution target (Steam / itch / Keymailer / etc.), fulfillment source, redemption mode (invite or public share link), identity mode, and rollup counts (key_count / redeemed_count / revoked_count, plus available_count: keys anyone can still get, and held_count: keys held for a named person\'s unclaimed link). For "how many keys are left?" use available_count, not key_count minus redeemed_count. Useful for answering "how is my Steam Next Fest distribution going?" Returns `{ game, batches: PlaytestBatch[] }`.',
       inputSchema: {
         game: z.string().min(1).describe('Game id, slug, or exact name.'),
         sort: z
@@ -124,7 +130,7 @@ export function registerPlaytestersTools(
       title: 'List tester invites',
       annotations: READ_ONLY_TOOL_ANNOTATIONS,
       description:
-        "List every 1:1 invite in a batch, recipient email, optional personal note, and the send / opened / redeemed timestamps. `opened_at` is a best-effort email-tracking beacon and may be null even when the recipient did open (many email clients block beacons); `redeemed_at` is the definitive 'did they actually use the link' signal. The per-tester redemption token is NEVER returned. Returns `{ batch, invites: TesterInvite[] }`.",
+        "List every 1:1 invite in a batch, recipient email, optional personal note, and the send / opened / redeemed timestamps. `opened_at` is a best-effort email-tracking beacon and may be null even when the recipient did open (many email clients block beacons); `redeemed_at` is the definitive 'did they actually use the link' signal. The per-tester redemption token is NEVER returned. Each invite also has `expires_at` (when an unclaimed one-person link stops working, or null) and `status`: `waiting`, `claimed`, or `expired`, so you can answer 'whose links are still waiting, and whose expired?'. Returns `{ batch, invites: TesterInvite[] }`.",
       inputSchema: {
         game: z.string().min(1).describe('Game id, slug, or exact name.'),
         batch_id: z.string().min(1).describe('Playtest batch id.'),
@@ -140,6 +146,42 @@ export function registerPlaytestersTools(
         const data = await client.get<TesterInvitesResponse>(
           `/api/v1/batches/${encodeURIComponent(game)}/${encodeURIComponent(batch_id)}/invites`,
           query as Record<string, string | undefined>,
+        )
+        return jsonContent(data)
+      } catch (err) {
+        return errorContent(err)
+      }
+    },
+  )
+
+  server.registerTool(
+    'reserve_playtest_key',
+    {
+      title: 'Reserve a playtest key for a person',
+      annotations: IDEMPOTENT_WRITE_TOOL_ANNOTATIONS,
+      description:
+        "Hold one key from a playtest batch for a named person and return their one-person redemption link (`redeem_url`). Ask the user who the key is for (their name and email, and optionally their outlet or channel) before calling; never invent a recipient. The key is held for that person only: when they open the link and claim, they get exactly that key, and the batch records who claimed it and when. Asking again for the same email while their link is unclaimed returns the same link (`reused: true`) instead of holding a second key. Nothing is emailed: give the link to the user to send. The link only works for 14 days; after that it expires and the key goes back to the batch (a claimed key is never taken back). When you hand over the link, tell the user it expires in 14 days and give them `email_line`, the exact sentence they must put in their message to the recipient. The raw key is never returned. Requires a member, admin, or owner role. 409 `no_keys_left` when the batch has no free keys. Returns `{ invite: { id, email, for, redeem_url, created_at, expires_at }, reused, link_days, email_line, batch: { id, name, keys_available } }`, where `for` records who the link was made for. To see whose links are still waiting, claimed, or expired, use list_tester_invites.",
+      inputSchema: {
+        game: z.string().min(1).describe('Game id, slug, or exact name.'),
+        batch_id: z.string().min(1).describe('Playtest batch id (see list_playtest_batches).'),
+        name: z.string().min(1).max(120).describe("Who the key is for: the person's name."),
+        email: z.string().min(3).max(254).describe("That person's email address. The key is tied to it."),
+        outlet: z
+          .string()
+          .max(120)
+          .optional()
+          .describe('Optional: their outlet, channel, or why they get a key (e.g. "PC Gamer", "YouTube").'),
+      },
+    },
+    async (args: Record<string, unknown>) => {
+      const { game, batch_id, ...body } = args as {
+        game: string
+        batch_id: string
+      } & Record<string, unknown>
+      try {
+        const data = await client.post<Record<string, unknown>>(
+          `/api/v1/batches/${encodeURIComponent(game)}/${encodeURIComponent(batch_id)}/invites`,
+          body,
         )
         return jsonContent(data)
       } catch (err) {
