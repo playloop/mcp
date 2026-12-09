@@ -7,7 +7,7 @@
  *   - list_tester_invites    → /api/v1/batches/{game}/{batchId}/invites
  *   - reserve_playtest_key   → POST /api/v1/batches/{game}/{batchId}/invites
  *
- * One write: `reserve_playtest_key` holds one key for a named person and
+ * One write: `reserve_playtest_key` holds one key (or `keys` of them) for a named person and
  * returns their one-person redemption link. The agent asks who the key is
  * for (name and email) first; asking again for the same email returns the
  * same link; nothing is emailed and the key itself is never returned. Other
@@ -160,7 +160,7 @@ export function registerPlaytestersTools(
       title: 'Reserve a playtest key for a person',
       annotations: IDEMPOTENT_WRITE_TOOL_ANNOTATIONS,
       description:
-        "Hold one key from a playtest batch for a named person and return their one-person redemption link (`redeem_url`). Ask the user who the key is for (their name and email, and optionally their outlet or channel) before calling; never invent a recipient. The key is held for that person only: when they open the link and claim, they get exactly that key, and the batch records who claimed it and when. Asking again for the same email while their link is unclaimed returns the same link (`reused: true`) instead of holding a second key. Nothing is emailed: give the link to the user to send. The link only works for 14 days; after that it expires and the key goes back to the batch (a claimed key is never taken back). When you hand over the link, tell the user it expires in 14 days and give them `email_line`, the exact sentence they must put in their message to the recipient. The raw key is never returned. Requires a member, admin, or owner role. 409 `no_keys_left` when the batch has no free keys. Returns `{ invite: { id, email, for, redeem_url, created_at, expires_at }, reused, link_days, email_line, batch: { id, name, keys_available } }`, where `for` records who the link was made for. To see whose links are still waiting, claimed, or expired, use list_tester_invites.",
+        "Hold one key (or, with `keys`, several) from a playtest batch for a named person and return their one-person redemption link (`redeem_url`). Ask the user who the key is for (their name and email, and optionally their outlet or channel) before calling; never invent a recipient. The key is held for that person only: when they open the link and claim, they get exactly that key, and the batch records who claimed it and when. Asking again for the same email while their link is unclaimed returns the same link (`reused: true`) instead of holding a second key. Pass `keys` (1 to 25, default 1) when one person needs several, such as an outlet asking for keys for its team: one link holds them all, the recipient claims only as many as they need and can come back for more, and any still unclaimed when the link expires go back to the batch. Nothing is emailed: give the link to the user to send. The link only works for 14 days; after that it expires and the key goes back to the batch (a claimed key is never taken back). When you hand over the link, tell the user it expires in 14 days and give them `email_line`, the exact sentence they must put in their message to the recipient. The raw key is never returned. Requires a member, admin, or owner role. 409 `no_keys_left` when the batch has fewer free keys than asked for (nothing is held then). 409 `open_link_exists` when that email already has an open link holding a different number of keys (the response carries that link). Returns `{ invite: { id, email, for, keys, redeem_url, created_at, expires_at }, reused, link_days, email_line, batch: { id, name, keys_available } }`, where `for` records who the link was made for. To see whose links are still waiting, claimed, or expired, use list_tester_invites.",
       inputSchema: {
         game: z.string().min(1).describe('Game id, slug, or exact name.'),
         batch_id: z.string().min(1).describe('Playtest batch id (see list_playtest_batches).'),
@@ -171,6 +171,13 @@ export function registerPlaytestersTools(
           .max(120)
           .optional()
           .describe('Optional: their outlet, channel, or why they get a key (e.g. "PC Gamer", "YouTube").'),
+        keys: z
+          .number()
+          .int()
+          .min(1)
+          .max(25)
+          .optional()
+          .describe('Optional: how many keys this one link holds (default 1, at most 25). The recipient claims only what they need; unclaimed keys go back to the batch when the link expires.'),
       },
     },
     async (args: Record<string, unknown>) => {
