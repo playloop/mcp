@@ -120,7 +120,7 @@ All tools below hit `/api/v1/*` with your management key. They work on every pla
 | `get_playtest_batch` | One batch with full instructions. Sensitive fields are scrubbed. |
 | `list_playtest_keys` | Keys in a batch with lifecycle and redemption metadata (paginated; `sort`/`order`/`limit`/`offset`). No key cleartext exposed. |
 | `list_tester_invites` | 1:1 invites with send / open / redeem timestamps, and whether each one-person link is waiting, claimed, or expired. No redemption tokens exposed. |
-| `reserve_playtest_key` | Hold one key for a named person and get their one-person redemption link. The agent asks who it is for (name and email) first; asking again for the same email returns the same link. The link works for 14 days, then expires and the key goes back to the batch; the response includes a sentence to paste into your message saying so. Nothing is emailed, and the key itself is never returned. Member role or above. |
+| `reserve_playtest_key` | Hold one key for a named person and get their one-person redemption link. The agent asks who it is for (name and email) first; asking again for the same email returns the same link. Pass `keys` for one link holding several (up to 25), for example an outlet's team; they claim only what they need. The link works for 14 days, then expires and any unclaimed key goes back to the batch; the response includes a sentence to paste into your message saying so. Nothing is emailed, and the key itself is never returned. Member role or above. |
 | `list_playtest_handles` | SDK-linked tester handles with session count, playtime, and last-seen date (paginated; sort by `last_seen_at`/`session_count`/`total_play_time_ms`). |
 
 **Insights**

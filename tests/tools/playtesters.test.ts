@@ -113,6 +113,26 @@ describe('playtester distribution tools', () => {
     expect(JSON.parse(err.content[0]!.text).status).toBe(409)
   })
 
+  it('reserve_playtest_key: passes a key count through for one link holding several keys', async () => {
+    const spy = vi.fn(() => ({ invite: { keys: 10, redeem_url: 'https://playloop.gg/redeem/pl_inv_y' }, reused: false }))
+    const out = await run(tools(spy as never)['reserve_playtest_key'], {
+      game: 'pp',
+      batch_id: 'b1',
+      name: 'Emma',
+      email: 'emma@outlet.example',
+      outlet: '80 Level',
+      keys: 10,
+    })
+    expect(out.isError).toBeFalsy()
+    expect(spy).toHaveBeenCalledWith('/api/v1/batches/pp/b1/invites', {
+      name: 'Emma',
+      email: 'emma@outlet.example',
+      outlet: '80 Level',
+      keys: 10,
+    })
+    expect(JSON.parse(out.content[0]!.text).invite.keys).toBe(10)
+  })
+
   it('reserve_playtest_key: needs a name and an email (the agent asks who it is for)', () => {
     const schema = tools({})['reserve_playtest_key'].inputSchema
     expect(schema.safeParse({ game: 'g', batch_id: 'b', email: 'a@x.com' }).success).toBe(false)
