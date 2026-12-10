@@ -34,12 +34,14 @@ describe('createPlayloopMcpServer', () => {
         'list_games',
         'list_sessions',
         'query_insights',
-        // Distribution (5 reads + 1 write)
+        // Distribution (5 reads + 3 writes)
         'list_playtest_batches',
         'get_playtest_batch',
         'list_playtest_keys',
         'list_tester_invites',
         'reserve_playtest_key',
+        'cancel_key_link',
+        'hand_out_keys',
         'list_playtest_handles',
         // Tester / feedback (4)
         'suggest_fixes',

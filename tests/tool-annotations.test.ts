@@ -37,6 +37,8 @@ const IDEMPOTENT_WRITE_TOOLS = [
   'unpin_experiment_variant',
   // same email in, same link out: a repeat holds no second key
   'reserve_playtest_key',
+  // cancelling an already-cancelled link returns nothing more
+  'cancel_key_link',
 ]
 
 type ListedTool = {
