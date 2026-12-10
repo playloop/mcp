@@ -27,7 +27,7 @@ async function run(tool: { handler: (a: unknown, b: unknown) => Promise<unknown>
 }
 
 describe('playtester distribution tools', () => {
-  it('all six register', () => {
+  it('all eight register', () => {
     const t = tools({})
     for (const name of [
       'list_playtest_batches',
@@ -35,6 +35,8 @@ describe('playtester distribution tools', () => {
       'list_playtest_keys',
       'list_tester_invites',
       'reserve_playtest_key',
+      'cancel_key_link',
+      'hand_out_keys',
       'list_playtest_handles',
     ]) {
       expect(t[name], name).toBeDefined()
@@ -138,6 +140,43 @@ describe('playtester distribution tools', () => {
     expect(schema.safeParse({ game: 'g', batch_id: 'b', email: 'a@x.com' }).success).toBe(false)
     expect(schema.safeParse({ game: 'g', batch_id: 'b', name: 'A' }).success).toBe(false)
     expect(schema.safeParse({ game: 'g', batch_id: 'b', name: 'A', email: 'a@x.com' }).success).toBe(true)
+  })
+
+  it('cancel_key_link: POSTs to the link cancel path, all three ids encoded', async () => {
+    const spy = vi.fn(() => ({ invite_id: 'inv 1', keys_returned: 7, keys_claimed: 3 }))
+    const out = await run(tools(spy as never)['cancel_key_link'], { game: 'pp', batch_id: 'b 1', invite_id: 'inv 1' })
+    expect(out.isError).toBeFalsy()
+    expect(spy).toHaveBeenCalledWith('/api/v1/batches/pp/b%201/invites/inv%201/cancel', {})
+    expect(JSON.parse(out.content[0]!.text).keys_returned).toBe(7)
+
+    const err = await run(tools(fail(404))['cancel_key_link'], { game: 'pp', batch_id: 'b1', invite_id: 'x' })
+    expect(err.isError).toBe(true)
+  })
+
+  it('hand_out_keys: POSTs who the keys are for and how many to the hand-out path', async () => {
+    const spy = vi.fn(() => ({ handed_out: { codes: ['A', 'B'] } }))
+    const out = await run(tools(spy as never)['hand_out_keys'], {
+      game: 'pp',
+      batch_id: 'b1',
+      name: 'Emma',
+      email: 'emma@outlet.example',
+      outlet: '80 Level',
+      count: 2,
+    })
+    expect(out.isError).toBeFalsy()
+    expect(spy).toHaveBeenCalledWith('/api/v1/batches/pp/b1/keys/hand-out', {
+      name: 'Emma',
+      email: 'emma@outlet.example',
+      outlet: '80 Level',
+      count: 2,
+    })
+    const schema = tools({})['hand_out_keys'].inputSchema
+    expect(schema.safeParse({ game: 'g', batch_id: 'b', name: 'A', email: 'a@x.com' }).success).toBe(false)
+    expect(schema.safeParse({ game: 'g', batch_id: 'b', name: 'A', email: 'a@x.com', count: 26 }).success).toBe(false)
+    expect(schema.safeParse({ game: 'g', batch_id: 'b', name: 'A', email: 'a@x.com', count: 3 }).success).toBe(true)
+
+    const err = await run(tools(fail(403))['hand_out_keys'], { game: 'pp', batch_id: 'b1', name: 'A', email: 'a@x.com', count: 1 })
+    expect(err.isError).toBe(true)
   })
 
   it('list_playtest_handles: hits the handles path + 404', async () => {

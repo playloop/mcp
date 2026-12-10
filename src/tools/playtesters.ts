@@ -6,8 +6,13 @@
  *   - list_playtest_keys     → /api/v1/batches/{game}/{batchId}/keys
  *   - list_tester_invites    → /api/v1/batches/{game}/{batchId}/invites
  *   - reserve_playtest_key   → POST /api/v1/batches/{game}/{batchId}/invites
+ *   - cancel_key_link        → POST /api/v1/batches/{game}/{batchId}/invites/{inviteId}/cancel
+ *   - hand_out_keys          → POST /api/v1/batches/{game}/{batchId}/keys/hand-out
  *
- * One write: `reserve_playtest_key` holds one key (or `keys` of them) for a named person and
+ * Writes: `cancel_key_link` ends a link and returns its unclaimed keys to the
+ * batch. `hand_out_keys` returns key codes for the user to send themselves
+ * (admin or owner); those keys are recorded as claimed and never return.
+ * `reserve_playtest_key` holds one key (or `keys` of them) for a named person and
  * returns their one-person redemption link. The agent asks who the key is
  * for (name and email) first; asking again for the same email returns the
  * same link; nothing is emailed and the key itself is never returned. Other
@@ -36,6 +41,7 @@ import {
   errorContent,
   READ_ONLY_TOOL_ANNOTATIONS,
   IDEMPOTENT_WRITE_TOOL_ANNOTATIONS,
+  WRITE_TOOL_ANNOTATIONS,
 } from './_shared.js'
 
 export function registerPlaytestersTools(
@@ -188,6 +194,75 @@ export function registerPlaytestersTools(
       try {
         const data = await client.post<Record<string, unknown>>(
           `/api/v1/batches/${encodeURIComponent(game)}/${encodeURIComponent(batch_id)}/invites`,
+          body,
+        )
+        return jsonContent(data)
+      } catch (err) {
+        return errorContent(err)
+      }
+    },
+  )
+
+  server.registerTool(
+    'cancel_key_link',
+    {
+      title: 'Cancel a key link',
+      annotations: IDEMPOTENT_WRITE_TOOL_ANNOTATIONS,
+      description:
+        "Cancel one redemption link made by reserve_playtest_key. The link stops working at once, and every key it still holds goes back to the batch for other people (those keys were never shown to anyone, so they are safe to give out again). Keys already claimed through the link stay claimed; a claimed key is never taken back. Use it when someone will not use their link, or before handing their keys out directly with hand_out_keys. Get `invite_id` from list_tester_invites (the `id` field). Cancelling twice changes nothing more. Afterwards list_tester_invites shows the link as `expired`. Requires a member, admin, or owner role. 404 when the link is not in that batch. Returns `{ invite_id, keys_returned, keys_claimed, batch: { id, name, keys_available } }`.",
+      inputSchema: {
+        game: z.string().min(1).describe('Game id, slug, or exact name.'),
+        batch_id: z.string().min(1).describe('Playtest batch id (see list_playtest_batches).'),
+        invite_id: z.string().min(1).describe('The link to cancel: the invite `id` from list_tester_invites.'),
+      },
+    },
+    async (args: Record<string, unknown>) => {
+      const { game, batch_id, invite_id } = args as { game: string; batch_id: string; invite_id: string }
+      try {
+        const data = await client.post<Record<string, unknown>>(
+          `/api/v1/batches/${encodeURIComponent(game)}/${encodeURIComponent(batch_id)}/invites/${encodeURIComponent(invite_id)}/cancel`,
+          {},
+        )
+        return jsonContent(data)
+      } catch (err) {
+        return errorContent(err)
+      }
+    },
+  )
+
+  server.registerTool(
+    'hand_out_keys',
+    {
+      title: 'Hand out key codes to send yourself',
+      annotations: WRITE_TOOL_ANNOTATIONS,
+      description:
+        `Take keys straight out of a playtest batch and return their codes, for the user to send by hand (for example in their own email to a press outlet). Ask the user who the keys are for (name and email, and optionally the outlet) and how many before calling; never invent a recipient. The codes are returned ONCE, in this response: give them to the user and tell them to keep them safe, because Playloop will not show them again. Each key is recorded as claimed by that recipient the moment it is handed out, so it never goes back to the batch, and list_tester_invites shows who it went to ("Handed out to <name> (<outlet>)"). Playloop cannot see whether a key was later activated on the store; the user checks that with the store's own key lookup. Prefer reserve_playtest_key when the recipient can use a link: a link keeps the codes hidden until claimed and returns unused keys to the batch. Every call hands out new keys; it is not idempotent. Requires an admin or owner role. 409 \`no_keys_left\` when fewer than \`count\` keys are free (nothing is handed out then). Returns \`{ handed_out: { invite_id, email, for, codes, created_at }, batch: { id, name, keys_available } }\`.`,
+      inputSchema: {
+        game: z.string().min(1).describe('Game id, slug, or exact name.'),
+        batch_id: z.string().min(1).describe('Playtest batch id (see list_playtest_batches).'),
+        name: z.string().min(1).max(120).describe('Who the keys are for: the person\'s name.'),
+        email: z.string().min(3).max(254).describe('That person\'s email address, recorded as who claimed the keys.'),
+        outlet: z
+          .string()
+          .max(120)
+          .optional()
+          .describe('Optional: their outlet or channel (e.g. "PC Gamer").'),
+        count: z
+          .number()
+          .int()
+          .min(1)
+          .max(25)
+          .describe('How many keys to hand out (1 to 25).'),
+      },
+    },
+    async (args: Record<string, unknown>) => {
+      const { game, batch_id, ...body } = args as {
+        game: string
+        batch_id: string
+      } & Record<string, unknown>
+      try {
+        const data = await client.post<Record<string, unknown>>(
+          `/api/v1/batches/${encodeURIComponent(game)}/${encodeURIComponent(batch_id)}/keys/hand-out`,
           body,
         )
         return jsonContent(data)
